@@ -1,0 +1,111 @@
+# ── Secret connexion DB (pointe vers le service postgres interne) ────────────
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ye-app-secret
+  namespace: ye-game
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql://postgres:CHANGE_ME@ye-postgres:5432/ye_scores"
+
+---
+# ── ConfigMap (config non sensible) ─────────────────────────────────────────
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ye-app-config
+  namespace: ye-game
+data:
+  PORT:   "3000"
+  DB_SSL: "false"
+
+---
+# ── Deployment de l'application ──────────────────────────────────────────────
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ye-stagiaire
+  namespace: ye-game
+  labels:
+    app: ye-stagiaire
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ye-stagiaire
+  template:
+    metadata:
+      labels:
+        app: ye-stagiaire
+    spec:
+      # Attend que PostgreSQL soit prêt avant de démarrer l'app
+      initContainers:
+        - name: wait-for-postgres
+          image: busybox:1.35
+          command:
+            - sh
+            - -c
+            - |
+              until nc -z ye-postgres 5432; do
+                echo "En attente de PostgreSQL..."; sleep 3;
+              done
+              echo "PostgreSQL pret."
+
+      containers:
+        - name: ye-stagiaire
+          image: ye-stagiaire:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 3000
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: ye-app-secret
+                  key: DATABASE_URL
+            - name: PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: ye-app-config
+                  key: PORT
+            - name: DB_SSL
+              valueFrom:
+                configMapKeyRef:
+                  name: ye-app-config
+                  key: DB_SSL
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "300m"
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 15
+            periodSeconds: 20
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 3
+
+---
+# ── Service (interne au cluster) ─────────────────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: ye-stagiaire-svc
+  namespace: ye-game
+spec:
+  selector:
+    app: ye-stagiaire
+  ports:
+    - port: 80
+      targetPort: 3000
+  type: ClusterIP

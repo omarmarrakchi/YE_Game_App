@@ -1,0 +1,21 @@
+# ── Ingress (accès externe) ──────────────────────────────────────────────────
+# Nécessite un Ingress Controller (nginx, traefik...) installé dans le cluster
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ye-stagiaire-ingress
+  namespace: ye-game
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  rules:
+    - host: ye-game.local        # Remplace par ton domaine ou IP
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ye-stagiaire-svc
+                port:
+                  number: 80

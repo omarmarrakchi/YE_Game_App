@@ -1,0 +1,30 @@
+# Dépendances Node.js
+node_modules/
+
+# Variables d'environnement (secrets, connexion DB)
+.env
+.env.*
+!.env.example
+
+# Base de données locale (fallback JSON)
+scores.json
+
+# Logs
+*.log
+npm-debug.log*
+logs/
+
+# Fichiers OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editeurs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Build / dist (si ajouté plus tard)
+dist/
+build/

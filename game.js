@@ -97,26 +97,82 @@ class MenuScene extends Phaser.Scene {
         // Lignes placeholder
         this.leaderRows = [];
         for (let i = 0; i < 5; i++) {
-            const row = this.add.text(rx, 332 + i * 38, `${i + 1}.  ---`, {
-                fontSize: '18px', fontFamily: 'Arial', fill: '#555566',
+            const row = this.add.text(rx, 322 + i * 30, `${i + 1}.  ---`, {
+                fontSize: '16px', fontFamily: 'Arial', fill: '#555566',
             }).setOrigin(0.5);
             this.leaderRows.push(row);
         }
         this.loadLeaderboard();
 
-        // ── Bouton démarrer ─────────────────────────────────────────────
-        const startTxt = this.add.text(cx, 556, 'ENTREE ou ESPACE pour commencer', {
-            fontSize: '20px', fontFamily: 'Arial Black', fill: '#ffff33',
-        }).setOrigin(0.5);
-        this.tweens.add({ targets: startTxt, alpha: 0.15, duration: 700, yoyo: true, repeat: -1 });
-
+        // ── Saisie du nom + démarrage ───────────────────────────────────
         this.add.text(cx, 605, 'Deplacement : Fleches / WASD / ZQSD   |   Sprint : ESPACE', {
             fontSize: '13px', fill: '#444466',
         }).setOrigin(0.5);
 
-        const go = () => { this.cameras.main.fade(350, 0, 0, 0); this.time.delayedCall(350, () => this.scene.start('GameScene')); };
-        this.input.keyboard.once('keydown-ENTER', go);
-        this.input.keyboard.once('keydown-SPACE', go);
+        // Overlay HTML : positionné exactement sur le canvas (canvas y≈520)
+        const overlay = document.createElement('div');
+        overlay.id = 'ye-menu-overlay';
+        overlay.innerHTML = `
+<div id="ye-menu-form" style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+  <p style="color:#888899;font-size:13px;font-family:Arial;margin:0;">Entrez votre nom pour le classement :</p>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input id="menuNameInput" type="text" maxlength="20" placeholder="Votre nom..."
+      autofocus
+      style="font-size:16px;padding:8px 14px;background:#0a0a22;color:#fff;
+             border:2px solid #2222aa;border-radius:5px;width:210px;outline:none;font-family:Arial;">
+    <button id="menuStartBtn"
+      style="font-size:16px;padding:8px 20px;background:#111133;color:#ffff33;
+             border:2px solid #4444aa;border-radius:5px;cursor:pointer;font-family:Arial Black;">
+      JOUER
+    </button>
+  </div>
+  <p style="color:#333355;font-size:11px;font-family:Arial;margin:0;">ESPACE / ENTREE pour jouer sans enregistrer</p>
+</div>`;
+        overlay.style.cssText = 'position:fixed;z-index:9999;pointer-events:auto;transform:translate(-50%,-50%);';
+        document.body.appendChild(overlay);
+
+        // Positionne le formulaire au bon endroit sur le canvas (entre les panneaux et les contrôles)
+        const placeOverlay = () => {
+            const cvs = document.querySelector('canvas');
+            if (!cvs) return;
+            const r = cvs.getBoundingClientRect();
+            overlay.style.left = (r.left + r.width / 2) + 'px';
+            overlay.style.top  = (r.top  + (568 / 720) * r.height) + 'px';
+        };
+        placeOverlay();
+        window.addEventListener('resize', placeOverlay);
+
+        const removeOverlay = () => {
+            window.removeEventListener('resize', placeOverlay);
+            if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        };
+
+        const startGame = (name) => {
+            window.playerName = name || null;
+            removeOverlay();
+            this.cameras.main.fade(350, 0, 0, 0);
+            this.time.delayedCall(350, () => this.scene.start('GameScene'));
+        };
+
+        document.getElementById('menuStartBtn').addEventListener('click', () => {
+            startGame(document.getElementById('menuNameInput').value.trim() || null);
+        });
+        document.getElementById('menuNameInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') startGame(document.getElementById('menuNameInput').value.trim() || null);
+            e.stopPropagation();
+        });
+
+        this.input.keyboard.once('keydown-ENTER', () => {
+            if (document.activeElement && document.activeElement.id === 'menuNameInput') return;
+            startGame(null);
+        });
+        this.input.keyboard.once('keydown-SPACE', () => {
+            if (document.activeElement && document.activeElement.id === 'menuNameInput') return;
+            startGame(null);
+        });
+
+        this.events.once('shutdown', removeOverlay);
+        this.events.once('destroy',  removeOverlay);
     }
 
     loadLeaderboard() {
@@ -128,7 +184,7 @@ class MenuScene extends Phaser.Scene {
                     const color = i === 0 ? '#ffd700' : i === 1 ? '#cccccc' : i === 2 ? '#cc8844' : '#888899';
                     this.leaderRows[i]
                         .setText(`${medal}  ${s.name}  —  ${s.score}s`)
-                        .setStyle({ fill: color, fontFamily: 'Arial Black', fontSize: '17px' });
+                        .setStyle({ fill: color, fontFamily: 'Arial Black', fontSize: '15px' });
                 });
             })
             .catch(() => {
@@ -578,12 +634,10 @@ class GameOverScene extends Phaser.Scene {
         const isNewHR = this.finalScore > best;
         if (isNewHR) localStorage.setItem('ye_highscore', String(this.finalScore));
 
-        // Fond
         this.add.rectangle(0, 0, W, H, 0x0d0000).setOrigin(0);
         for (let y = 0; y < H; y += 5) this.add.rectangle(0, y, W, 1, 0x000000, 0.25).setOrigin(0);
 
-        // RATTRAPE
-        const caught = this.add.text(cx, cy - 215, 'RATTRAPE !', {
+        const caught = this.add.text(cx, cy - 210, 'RATTRAPE !', {
             fontSize: '86px', fontFamily: 'Arial Black', fill: '#ff1111', stroke: '#660000', strokeThickness: 10,
         }).setOrigin(0.5).setAlpha(0).setScale(0.4);
         this.tweens.add({ targets: caught, alpha: 1, scaleX: 1, scaleY: 1, duration: 600, ease: 'Back.Out' });
@@ -593,120 +647,74 @@ class GameOverScene extends Phaser.Scene {
             'Ton encadrant est implacable.', 'Tu devais finir le PowerPoint.',
             'La pause cafe na pas suffi.',
         ];
-        this.add.text(cx, cy - 128, flavors[Phaser.Math.Between(0, flavors.length - 1)], {
+        this.add.text(cx, cy - 125, flavors[Phaser.Math.Between(0, flavors.length - 1)], {
             fontSize: '19px', fill: '#ff5555',
         }).setOrigin(0.5);
 
         // Panneau score
-        this.add.rectangle(cx, cy - 30, 500, 140, 0x1a0000, 0.9).setStrokeStyle(2, 0x440000);
-        this.add.text(cx, cy - 75, 'Temps survecu', { fontSize: '15px', fill: '#775555' }).setOrigin(0.5);
-        this.add.text(cx, cy - 35, `${this.finalScore}s`, {
+        this.add.rectangle(cx, cy - 20, 500, 150, 0x1a0000, 0.9).setStrokeStyle(2, 0x440000);
+        this.add.text(cx, cy - 70, 'Temps survecu', { fontSize: '15px', fill: '#775555' }).setOrigin(0.5);
+        this.add.text(cx, cy - 28, `${this.finalScore}s`, {
             fontSize: '56px', fontFamily: 'Arial Black', fill: '#ffffff',
         }).setOrigin(0.5);
-        this.add.text(cx, cy + 18, `${this.finalWave} encadrant${this.finalWave > 1 ? 's' : ''} envoye${this.finalWave > 1 ? 's' : ''}`, {
+        this.add.text(cx, cy + 28, `${this.finalWave} encadrant${this.finalWave > 1 ? 's' : ''} envoye${this.finalWave > 1 ? 's' : ''}`, {
             fontSize: '15px', fill: '#ff8855',
         }).setOrigin(0.5);
 
         if (isNewHR) {
-            const hs = this.add.text(cx, cy + 55, 'NOUVEAU RECORD !', {
+            const hs = this.add.text(cx, cy + 75, 'NOUVEAU RECORD !', {
                 fontSize: '24px', fontFamily: 'Arial Black', fill: '#ffd700', stroke: '#885500', strokeThickness: 4,
             }).setOrigin(0.5);
             this.tweens.add({ targets: hs, scaleX: 1.07, scaleY: 1.07, duration: 500, yoyo: true, repeat: -1 });
         } else {
-            this.add.text(cx, cy + 55, `Record : ${best}s`, { fontSize: '15px', fill: '#555533' }).setOrigin(0.5);
+            this.add.text(cx, cy + 75, `Record : ${best}s`, { fontSize: '15px', fill: '#555533' }).setOrigin(0.5);
         }
 
-        // ── Formulaire saisie nom ────────────────────────────────────────
-        this.add.text(cx, cy + 98, 'Entrez votre nom pour sauvegarder votre score :', {
-            fontSize: '14px', fill: '#aaaaaa',
-        }).setOrigin(0.5);
-
-        const formHtml = `
-        <div style="display:flex; gap:8px; align-items:center;">
-            <input id="nameInput" type="text" maxlength="20" placeholder="Votre nom..."
-                   style="font-size:15px; padding:7px 12px; background:#1a0505; color:#fff;
-                          border:1px solid #663333; border-radius:4px; width:190px; outline:none;
-                          font-family:Arial;">
-            <button id="submitBtn"
-                    style="font-size:15px; padding:7px 14px; background:#3a1010; color:#ffcc88;
-                           border:1px solid #884444; border-radius:4px; cursor:pointer;
-                           font-family:Arial Black;">
-                Enregistrer
-            </button>
-        </div>`;
-
-        const form = this.add.dom(cx, cy + 130).createFromHTML(formHtml);
-
-        // Message de confirmation (caché au départ)
-        this.feedbackTxt = this.add.text(cx, cy + 168, '', {
+        // Auto-sauvegarde avec le nom saisi sur le menu
+        const feedbackTxt = this.add.text(cx, cy + 118, '', {
             fontSize: '15px', fontFamily: 'Arial Black', fill: '#44ff88',
             stroke: '#000', strokeThickness: 3,
         }).setOrigin(0.5);
 
-        form.getChildByID('submitBtn').addEventListener('click', () => {
-            const name = form.getChildByID('nameInput').value.trim();
-            if (!name) return;
-            this.saveScore(name, form);
-        });
+        const pName = window.playerName;
+        if (pName) {
+            feedbackTxt.setText('Sauvegarde...').setStyle({ fill: '#555577' });
+            fetch('/api/scores', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ name: pName, score: this.finalScore }),
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.saved) {
+                    feedbackTxt.setText(`Score enregistre pour ${pName} !`).setStyle({ fill: '#44ff88' });
+                } else {
+                    feedbackTxt.setText('Votre record actuel est deja meilleur').setStyle({ fill: '#ffaa33' });
+                }
+            })
+            .catch(() => {
+                feedbackTxt.setText('Erreur de sauvegarde').setStyle({ fill: '#ff4444' });
+            });
+        }
 
-        // Entrée clavier dans l'input
-        form.getChildByID('nameInput').addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
-                const name = form.getChildByID('nameInput').value.trim();
-                if (name) this.saveScore(name, form);
-            }
-        });
-
-        // ── Navigation ───────────────────────────────────────────────────
-        const restart = this.add.text(cx, cy + 210, 'ENTREE / ESPACE - Rejouer', {
+        // Navigation
+        const restart = this.add.text(cx, cy + 175, 'ENTREE / ESPACE - Rejouer', {
             fontSize: '20px', fontFamily: 'Arial Black', fill: '#ffff33',
         }).setOrigin(0.5);
         this.tweens.add({ targets: restart, alpha: 0.15, duration: 600, yoyo: true, repeat: -1 });
-        this.add.text(cx, cy + 252, 'M - Menu principal', { fontSize: '13px', fill: '#444444' }).setOrigin(0.5);
+        this.add.text(cx, cy + 218, 'M - Menu principal', { fontSize: '13px', fill: '#444444' }).setOrigin(0.5);
 
-        // Bloquer ENTREE/ESPACE tant que le focus est dans l'input pour eviter
-        // de quitter accidentellement pendant la saisie
-        const goGame = () => {
-            if (document.activeElement && document.activeElement.id === 'nameInput') return;
-            form.destroy();
+        this.input.keyboard.once('keydown-ENTER', () => {
             this.cameras.main.fade(300, 0, 0, 0);
             this.time.delayedCall(300, () => this.scene.start('GameScene'));
-        };
-        const goMenu = () => {
-            if (document.activeElement && document.activeElement.id === 'nameInput') return;
-            form.destroy();
+        });
+        this.input.keyboard.once('keydown-SPACE', () => {
+            this.cameras.main.fade(300, 0, 0, 0);
+            this.time.delayedCall(300, () => this.scene.start('GameScene'));
+        });
+        this.input.keyboard.once('keydown-M', () => {
             this.cameras.main.fade(300, 0, 0, 0);
             this.time.delayedCall(300, () => this.scene.start('MenuScene'));
-        };
-        this.input.keyboard.on('keydown-ENTER', goGame);
-        this.input.keyboard.on('keydown-SPACE', goGame);
-        this.input.keyboard.on('keydown-M',     goMenu);
-    }
-
-    saveScore(name, form) {
-        const btn = form.getChildByID('submitBtn');
-        btn.disabled = true;
-        btn.textContent = '...';
-
-        fetch('/api/scores', {
-            method:  'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ name, score: this.finalScore }),
-        })
-        .then(r => r.json())
-        .then(data => {
-            if (data.saved) {
-                this.feedbackTxt.setText('Score enregistre !').setStyle({ fill: '#44ff88' });
-            } else {
-                this.feedbackTxt.setText('Votre record est deja meilleur').setStyle({ fill: '#ffaa33' });
-            }
-            form.getChildByID('nameInput').disabled = true;
-            btn.textContent = 'OK';
-        })
-        .catch(() => {
-            this.feedbackTxt.setText('Erreur de connexion').setStyle({ fill: '#ff4444' });
-            btn.disabled = false;
-            btn.textContent = 'Reessayer';
         });
     }
 }

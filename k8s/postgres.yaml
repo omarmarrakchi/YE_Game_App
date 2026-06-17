@@ -1,0 +1,99 @@
+# ── Secret PostgreSQL ────────────────────────────────────────────────────────
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-secret
+  namespace: ye-game
+type: Opaque
+stringData:
+  POSTGRES_USER:     postgres
+  POSTGRES_PASSWORD: CHANGE_ME
+  POSTGRES_DB:       ye_scores
+
+---
+# ── Volume persistant pour les données ──────────────────────────────────────
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: ye-game
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+---
+# ── StatefulSet PostgreSQL ───────────────────────────────────────────────────
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ye-postgres
+  namespace: ye-game
+spec:
+  serviceName: ye-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ye-postgres
+  template:
+    metadata:
+      labels:
+        app: ye-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-secret
+                  key: POSTGRES_DB
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              memory: "128Mi"
+              cpu: "100m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: postgres-data
+          persistentVolumeClaim:
+            claimName: postgres-pvc
+
+---
+# ── Service PostgreSQL (interne au cluster) ──────────────────────────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: ye-postgres
+  namespace: ye-game
+spec:
+  selector:
+    app: ye-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+  type: ClusterIP

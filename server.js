@@ -1,38 +1,61 @@
-const express  = require('express');
-const path     = require('path');
-const Database = require('better-sqlite3');
+require('dotenv').config();
+const express = require('express');
+const path    = require('path');
+const { Pool } = require('pg');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
 
-// Base de données SQLite
-const db = new Database(path.join(__dirname, 'scores.db'));
-db.exec(`
+// Connexion PostgreSQL via variables d'environnement
+// En local  : DATABASE_URL=postgresql://user:pass@localhost:5432/ye_scores
+// En K8s    : injecter DATABASE_URL via Secret ou env dans le Deployment
+const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
+});
+
+// Création de la table au démarrage
+pool.query(`
     CREATE TABLE IF NOT EXISTS scores (
-        id         INTEGER PRIMARY KEY AUTOINCREMENT,
-        name       TEXT    UNIQUE NOT NULL COLLATE NOCASE,
+        id         SERIAL PRIMARY KEY,
+        name       TEXT    UNIQUE NOT NULL,
         score      INTEGER NOT NULL,
-        updated_at TEXT    DEFAULT (datetime('now'))
+        updated_at TIMESTAMPTZ DEFAULT NOW()
     )
-`);
+`).then(() => {
+    console.log('  Base de donnees prete.');
+}).catch(err => {
+    console.error('  Erreur creation table :', err.message);
+});
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname)));
 
-// GET  — top 5 scores
-app.get('/api/scores', (req, res) => {
+// Liveness / Readiness probe pour K8s
+app.get('/health', async (req, res) => {
     try {
-        const rows = db.prepare(
+        await pool.query('SELECT 1');
+        res.json({ status: 'ok' });
+    } catch (e) {
+        res.status(503).json({ status: 'error', message: e.message });
+    }
+});
+
+// GET — top 5 scores
+app.get('/api/scores', async (req, res) => {
+    try {
+        const { rows } = await pool.query(
             'SELECT name, score FROM scores ORDER BY score DESC LIMIT 5'
-        ).all();
+        );
         res.json(rows);
     } catch (e) {
+        console.error(e);
         res.status(500).json({ error: 'DB error' });
     }
 });
 
 // POST — enregistrer / mettre à jour un score
-app.post('/api/scores', (req, res) => {
+app.post('/api/scores', async (req, res) => {
     const { name, score } = req.body;
     if (!name || typeof score !== 'number' || score < 0)
         return res.status(400).json({ error: 'Données invalides' });
@@ -41,24 +64,30 @@ app.post('/api/scores', (req, res) => {
     if (!nom) return res.status(400).json({ error: 'Nom requis' });
 
     try {
-        const existing = db
-            .prepare('SELECT score FROM scores WHERE name = ? COLLATE NOCASE')
-            .get(nom);
+        const { rows } = await pool.query(
+            'SELECT score FROM scores WHERE LOWER(name) = LOWER($1)',
+            [nom]
+        );
 
-        if (existing) {
-            if (score > existing.score) {
-                db.prepare(
-                    "UPDATE scores SET score = ?, updated_at = datetime('now') WHERE name = ? COLLATE NOCASE"
-                ).run(score, nom);
+        if (rows.length > 0) {
+            if (score > rows[0].score) {
+                await pool.query(
+                    "UPDATE scores SET score = $1, updated_at = NOW() WHERE LOWER(name) = LOWER($2)",
+                    [score, nom]
+                );
                 res.json({ saved: true, improved: true });
             } else {
                 res.json({ saved: false, improved: false });
             }
         } else {
-            db.prepare('INSERT INTO scores (name, score) VALUES (?, ?)').run(nom, score);
+            await pool.query(
+                'INSERT INTO scores (name, score) VALUES ($1, $2)',
+                [nom, score]
+            );
             res.json({ saved: true, improved: true });
         }
     } catch (e) {
+        console.error(e);
         res.status(500).json({ error: 'DB error' });
     }
 });
